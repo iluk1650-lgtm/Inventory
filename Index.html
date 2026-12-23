@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>부자재 입출고</title>
+<meta name="claude:search" content="공장 수리부속과 부자재의 입고와 출고를 NFC 태그로 기록하는 시제품 웹앱. 작업자 카드와 부자재 태그를 차례로 대고 수량을 넣어 저장하며, 재고 현황, 안전재고 경고, 입출고 기록, CSV 내보내기를 제공한다. 안전 노랑과 짙은 회색의 산업 현장 스타일. 재고관리, 창고 관리, 공구실 대장, POS 비슷한 키오스크 화면.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#efeee8,#141619);--panel:light-dark(#fff,#1e2125);--ink:light-dark(#17191c,#ecebe5);--mute:light-dark(#5b6067,#9da3ab);--line:light-dark(#d8d6cd,#33373d);--yel:#f5c400;--char:#1b1e22;--out:light-dark(#c2410c,#ff8a4c);--in:light-dark(#2e7d32,#6fcf73);--low:light-dark(#b91c1c,#ff6b5e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Barlow Condensed","IBM Plex Sans KR",sans-serif}
+h2{font-size:22px;margin:28px 0 10px}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 16px;font-weight:500}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+input,select,textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:8px 12px}
+.pri{background:var(--yel);color:#111;border-color:#c9a100;font-weight:700}
+.sample{font-size:13px;color:var(--mute);margin:12px 0 0}
+main{max-width:1000px;margin:0 auto;padding:0 16px 80px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--char);color:#f3f2ec;position:sticky;top:0;z-index:5}
+header::after{content:"";display:block;height:8px;background:repeating-linear-gradient(-45deg,var(--yel) 0 14px,#111 14px 28px)}
+.top{max-width:1000px;margin:0 auto;padding:12px 16px 6px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.top h1{font-size:34px;line-height:1.05;margin:0;flex:1;letter-spacing:.5px}
+.chip{background:#2c3036;border-color:#444a52;color:#f3f2ec;border-radius:999px;display:flex;gap:8px;align-items:center}
+.dot{width:10px;height:10px;border-radius:50%;background:#7a8088}
+.chip.on .dot{background:var(--yel);animation:pulse 1.4s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(245,196,0,.25)}}
+nav{max-width:1000px;margin:0 auto;padding:0 8px;display:flex;overflow-x:auto}
+nav button{background:none;border:0;border-radius:0;color:#b9bec5;border-bottom:3px solid transparent;flex:1 0 auto}
+nav button[aria-selected=true]{color:#fff;border-color:var(--yel);font-weight:700}
+</style>
+<header>
+  <div class="top">
+    <h1>부자재 입출고</h1>
+    <button id="nfcBtn" class="chip"><span class="dot"></span><span id="nfcTxt">NFC 켜기</span></button>
+  </div>
+  <nav id="tabs" role="tablist">
+    <button data-t="scan" role="tab">태그</button>
+    <button data-t="stock" role="tab">재고</button>
+    <button data-t="log" role="tab">기록</button>
+    <button data-t="admin" role="tab">등록·설정</button>
+  </nav>
+</header>
+
+<main>
+
+<style>
+.pad{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.slot{background:var(--panel);border:2px dashed var(--line);border-radius:16px;padding:18px;min-height:170px;display:flex;flex-direction:column;justify-content:center;gap:6px;position:relative}
+.slot.set{border-style:solid;border-color:var(--yel);box-shadow:inset 0 0 0 1px var(--yel)}
+.slot.wait{border-color:var(--ink)}
+.slot .lab{font-size:13px;color:var(--mute);font-weight:500}
+.slot .big{font-size:28px;font-weight:700;line-height:1.15}
+.slot .sub{color:var(--mute);font-size:14px}
+.slot svg{width:52px;height:52px;opacity:.55}
+.slot .x{position:absolute;top:8px;right:8px;min-height:36px;padding:0 10px;font-size:13px}
+.hint{font-size:18px;font-weight:700;margin:14px 0;display:flex;gap:10px;align-items:center}
+.hint::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--yel);flex:none}
+form.tx{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:14px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg label{min-height:56px;display:flex;align-items:center;justify-content:center;border:2px solid var(--line);border-radius:12px;font-weight:700;font-size:20px;cursor:pointer}
+.seg input:focus-visible+label{outline:3px solid var(--yel);outline-offset:2px}
+#mOut:checked+label{background:var(--out);border-color:var(--out);color:#fff}
+#mIn:checked+label{background:var(--in);border-color:var(--in);color:#fff}
+.qty{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;gap:8px;align-items:center}
+.qty button{min-height:60px;font-size:28px}
+.qty input{text-align:center;font-size:32px;font-weight:700;min-height:60px;font-family:"Barlow Condensed",sans-serif}
+.stockline{font-size:14px;color:var(--mute)}
+.save{min-height:60px;font-size:20px}
+details.test{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px 14px}
+details.test summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:500}
+.tags{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0 12px}
+.tags button{font-size:14px;min-height:40px}
+ul.rows{list-style:none;margin:0;padding:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+ul.rows li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 14px;border-top:1px solid var(--line)}
+ul.rows li:first-child{border-top:0}
+.badge{font-size:13px;font-weight:700;border-radius:6px;padding:2px 8px;color:#fff;white-space:nowrap}
+.b-out{background:var(--out)}.b-in{background:var(--in)}
+.meta{font-size:13px;color:var(--mute)}
+.q{font-family:"Barlow Condensed",sans-serif;font-size:24px;font-weight:700;text-align:right;white-space:nowrap}
+.cx{text-decoration:line-through;opacity:.5}
+.empty{padding:18px;color:var(--mute);text-align:center}
+@media(max-width:520px){.slot{min-height:140px;padding:14px}.slot .big{font-size:22px}}
+</style>
+<section id="v-scan" class="view">
+  <p class="sample" id="sampleNote">예시 작업자·부자재가 들어 있어요. 등록·설정에서 지울 수 있어요.</p>
+  <div class="pad">
+    <div class="slot" id="sW"></div>
+    <div class="slot" id="sI"></div>
+  </div>
+  <p class="hint" id="hint"></p>
+  <form class="tx" id="txForm" hidden>
+    <div class="seg">
+      <input type="radio" name="mode" id="mOut" value="out" checked><label for="mOut">출고 (가져감)</label>
+      <input type="radio" name="mode" id="mIn" value="in"><label for="mIn">입고 (들여놓음)</label>
+    </div>
+    <div>
+      <div class="qty">
+        <button type="button" id="qMinus" aria-label="수량 줄이기">−</button>
+        <input id="qty" type="number" inputmode="numeric" min="1" value="1" aria-label="수량">
+        <button type="button" id="qPlus" aria-label="수량 늘리기">+</button>
+      </div>
+      <p class="stockline" id="stockLine"></p>
+    </div>
+    <input id="memo" placeholder="메모 (설비명, 작업지시번호 등)" aria-label="메모">
+    <button class="pri save" type="submit">저장</button>
+  </form>
+  <details class="test">
+    <summary>태그 없이 테스트하기</summary>
+    <div class="tags" id="testTags"></div>
+  </details>
+  <h2>최근 기록</h2>
+  <ul class="rows" id="recent"></ul>
+</section>
+
+<style>
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.bar>input,.bar>select{flex:1 1 180px}
+.alert{background:var(--low);color:#fff;border-radius:12px;padding:12px 16px;font-weight:700;margin-top:14px}
+.srow{grid-template-columns:minmax(0,1fr) auto!important}
+.srow .name{font-weight:700}
+.meter{grid-column:1/-1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--in)}
+.srow.low .meter i{background:var(--low)}
+.srow.low .q{color:var(--low)}
+.lowtag{font-size:12px;font-weight:700;color:var(--low);margin-left:6px}
+</style>
+<section id="v-stock" class="view" hidden>
+  <div id="lowAlert"></div>
+  <div class="bar"><input id="sq" placeholder="품목명·자재코드·위치 검색" aria-label="재고 검색"></div>
+  <h2>재고 현황</h2>
+  <ul class="rows" id="stockList"></ul>
+</section>
+
+<section id="v-log" class="view" hidden>
+  <div class="bar">
+    <select id="lf" aria-label="구분"><option value="">전체</option><option value="out">출고만</option><option value="in">입고만</option></select>
+    <input id="lq" placeholder="품목·작업자·메모 검색" aria-label="기록 검색">
+  </div>
+  <div class="bar">
+    <button id="csvCopy">CSV 복사</button>
+    <button id="csvDl">CSV 파일 받기</button>
+  </div>
+  <p class="sample">CSV는 일시, 이동유형, 자재코드, 수량, 저장위치 순으로 나와 SAP 업로드 양식에 맞추기 쉬워요.</p>
+  <h2>입출고 기록</h2>
+  <ul class="rows" id="logList"></ul>
+</section>
+
+<style>
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h3{margin:0 0 10px;font-size:17px}
+.card p{margin:0 0 10px;font-size:14px;color:var(--mute)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.arow{grid-template-columns:minmax(0,1fr) auto!important}
+textarea{min-height:110px;font-size:13px;font-family:ui-monospace,monospace}
+.fields{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.fields label{font-size:13px;color:var(--mute);display:grid;gap:4px}
+.fields .w{grid-column:1/-1}
+</style>
+<section id="v-admin" class="view" hidden>
+  <h2>새로 등록하기</h2>
+  <div class="btns">
+    <button class="pri" id="addW">작업자 카드 등록</button>
+    <button class="pri" id="addI">부자재 태그 등록</button>
+  </div>
+  <p class="sample">등록 창을 연 뒤 새 태그를 기기에 대면 태그 번호가 자동으로 들어가요.</p>
+  <h2>작업자</h2>
+  <ul class="rows" id="wList"></ul>
+  <h2>부자재</h2>
+  <ul class="rows" id="iList"></ul>
+  <h2>설정</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>SAP 이동유형</h3>
+      <p>CSV에 들어갈 기본 이동유형이에요. 공장 기준에 맞게 바꾸세요.</p>
+      <div class="fields">
+        <label>출고<input id="mvOut"></label>
+        <label>입고<input id="mvIn"></label>
+      </div>
+    </div>
+    <div class="card">
+      <h3>백업과 복원</h3>
+      <p>데이터는 이 기기 브라우저에만 저장돼요. 주기적으로 백업을 복사해 두세요.</p>
+      <div class="btns"><button id="bkCopy">백업 복사</button><button id="bkLoad">붙여넣은 백업 불러오기</button></div>
+      <textarea id="bkText" aria-label="백업 데이터" placeholder="여기에 백업 내용을 붙여넣으세요"></textarea>
+    </div>
+    <div class="card">
+      <h3>초기화</h3>
+      <p>예시 데이터를 지우고 우리 공장 데이터로 시작할 때 쓰세요.</p>
+      <div class="btns"><button id="wipe">모두 지우기</button><button id="demo">예시 데이터 다시 넣기</button></div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<style>
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:20;padding:12px}
+.sheet{background:var(--panel);border-radius:18px;padding:18px;width:min(560px,100%);max-height:90vh;overflow:auto}
+.sheet h3{margin:0 0 6px;font-size:22px;font-family:"Barlow Condensed","IBM Plex Sans KR",sans-serif}
+.sheet p{margin:0 0 14px;color:var(--mute);font-size:14px}
+.sheet .btns{margin-top:16px;justify-content:flex-end}
+.danger{color:var(--low);border-color:var(--low)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--char);color:#fff;padding:12px 18px;border-radius:12px;border-left:6px solid var(--yel);z-index:30;max-width:calc(100% - 32px);font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+@media(min-width:700px){.modal{align-items:center}}
+</style>
+<div class="modal" id="modal" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const KEY='nfc-inv-v1';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s||'').trim().toUpperCase().replace(/[^0-9A-Z]/g,'');
+const uidGen=()=>Math.random().toString(36).slice(2,10);
+const pad2=n=>String(n).padStart(2,'0');
+const fmt=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`};
+const fmtFull=t=>{const d=new Date(t);return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`};
+
+function demo(){
+  const now=Date.now(),h=3600e3;
+  const s={sample:true,cfg:{mvOut:'201',mvIn:'501'},
+    workers:[
+      {id:'w1',tag:'04A1B2C3D4',name:'김정수',dept:'설비보전'},
+      {id:'w2',tag:'04E5F6A7B8',name:'이민호',dept:'생산 2라인'},
+      {id:'w3',tag:'04C9D0E1F2',name:'박서연',dept:'자재관리'}],
+    items:[
+      {id:'i1',tag:'0411223344',code:'MRO-10021',name:'베어링 6205ZZ',unit:'EA',loc:'선반 A-1',stock:14,safe:10},
+      {id:'i2',tag:'0455667788',code:'MRO-10388',name:'V벨트 B-42',unit:'EA',loc:'선반 A-3',stock:3,safe:4},
+      {id:'i3',tag:'04AABBCCDD',code:'MRO-20117',name:'유압호스 1/2" 1m',unit:'EA',loc:'선반 B-2',stock:6,safe:2},
+      {id:'i4',tag:'0499887766',code:'SUB-30005',name:'코팅장갑 (10켤레)',unit:'BOX',loc:'소모품함',stock:22,safe:8},
+      {id:'i5',tag:'0412ABCD34',code:'SUB-30042',name:'절연테이프 흑색',unit:'EA',loc:'소모품함',stock:5,safe:10},
+      {id:'i6',tag:'04FEDCBA98',code:'MRO-40210',name:'에어필터 카트리지',unit:'EA',loc:'선반 C-1',stock:8,safe:3}],
+    tx:[]};
+  const add=(ago,w,i,mode,q,memo)=>s.tx.push({id:uidGen(),t:now-ago*h,w,i,mode,q,memo});
+  add(26,'w3','i4','in',20,'정기 입고');
+  add(20,'w1','i1','out',2,'컨베이어 3호기');
+  add(6,'w2','i5','out',3,'');
+  add(3,'w1','i2','out',1,'프레스 1호기 벨트 교체');
+  add(1,'w2','i4','out',1,'');
+  return s;
+}
+
+let S,mem=null;
+function load(){try{const r=localStorage.getItem(KEY);if(r)return JSON.parse(r)}catch(e){}return mem||demo()}
+function save(){mem=S;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+S=load();S.cfg=S.cfg||{mvOut:'201',mvIn:'501'};
+
+const ui={tab:'scan',w:null,i:null};
+let capture=null,idle=null,nfcOn=false;
+
+const W=id=>S.workers.find(x=>x.id===id);
+const I=id=>S.items.find(x=>x.id===id);
+const byTag=tag=>{tag=norm(tag);return{w:S.workers.find(x=>norm(x.tag)===tag),i:S.items.find(x=>norm(x.tag)===tag)}};
+
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),2600)}
+function buzz(){try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}}
+
+/* ---------- tag handling ---------- */
+function onTag(raw){
+  const tag=norm(raw);if(!tag)return;
+  buzz();
+  if(capture){capture(tag);return}
+  if(ui.tab!=='scan')go('scan');
+  const f=byTag(tag);
+  if(f.w){ui.w=f.w.id;ui.i=null;toast(`${f.w.name}님 확인`);bumpIdle()}
+  else if(f.i){
+    if(!ui.w){toast('먼저 작업자 카드를 대 주세요')}
+    else{ui.i=f.i.id;$('qty').value=1;$('memo').value='';bumpIdle()}
+  }else unknown(tag);
+  renderScan();snap();
+}
+function bumpIdle(){clearTimeout(idle);idle=setTimeout(()=>{if(ui.w){ui.w=null;ui.i=null;renderScan();toast('2분 동안 사용이 없어 로그아웃했어요')}},120e3)}
+
+function unknown(tag){
+  modal(`<h3>등록되지 않은 태그</h3><p>태그 번호 ${esc(tag)} 는 아직 등록되지 않았어요. 무엇으로 등록할까요?</p>
+  <div class="btns"><button data-a="close">취소</button><button class="pri" data-a="w">작업자로 등록</button><button class="pri" data-a="i">부자재로 등록</button></div>`,
+  a=>{if(a==='w')editW(null,tag);else if(a==='i')editI(null,tag);else close()});
+}
+
+/* ---------- NFC ---------- */
+async function startNfc(){
+  if(!('NDEFReader' in window)){
+    modal(`<h3>이 브라우저는 NFC를 못 읽어요</h3><p>Web NFC는 안드로이드 크롬에서만 동작하고, 미리보기 창 안에서는 막혀 있어요. 이 페이지를 크롬 주소창에서 직접 열어 주세요.</p><p>그 전에는 USB·블루투스 NFC 리더(키보드처럼 입력되는 방식)를 연결하거나, 아래 "태그 없이 테스트하기"로 흐름을 확인할 수 있어요.</p><div class="btns"><button class="pri" data-a="close">확인</button></div>`,()=>close());
+    return;
+  }
+  try{
+    const r=new NDEFReader();
+    await r.scan();
+    r.onreading=e=>{
+      let id=e.serialNumber;
+      if(!id&&e.message){for(const rec of e.message.records){if(rec.recordType==='text'){try{id=new TextDecoder(rec.encoding||'utf-8').decode(rec.data)}catch(x){}}}}
+      onTag(id);
+    };
+    r.onreadingerror=()=>toast('태그를 읽지 못했어요. 다시 대 주세요');
+    nfcOn=true;renderNfc();toast('NFC 대기 중. 태그를 기기 뒷면에 대 주세요');
+  }catch(err){
+    toast(err&&err.name==='NotAllowedError'?'NFC 권한이 거부됐어요':'NFC를 켤 수 없어요. 크롬에서 직접 열었는지, 기기 NFC가 켜져 있는지 확인하세요');
+  }
+}
+function renderNfc(){
+  const b=$('nfcBtn');b.classList.toggle('on',nfcOn);
+  $('nfcTxt').textContent=nfcOn?'NFC 대기 중':('NDEFReader' in window?'NFC 켜기':'NFC 안내');
+}
+
+/* keyboard-wedge readers: fast keystrokes ending in Enter */
+let kb='',kt=0;
+addEventListener('keydown',e=>{
+  const a=document.activeElement;
+  if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))return;
+  const now=performance.now();
+  if(now-kt>120)kb='';kt=now;
+  if(e.key==='Enter'){if(kb.length>=4){e.preventDefault();onTag(kb)}kb='';return}
+  if(e.key.length===1)kb+=e.key;
+});
+
+/* ---------- render ---------- */
+const icoCard='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.5 16.5c.8-1.6 2-2.3 3.5-2.3s2.7.7 3.5 2.3M14 10h4M14 13h3"/></svg>';
+const icoBox='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/></svg>';
+
+function renderScan(){
+  const w=W(ui.w),it=I(ui.i);
+  $('sW').className='slot '+(w?'set':'wait');
+  $('sW').innerHTML=w?`<span class="lab">① 작업자</span><span class="big">${esc(w.name)}</span><span class="sub">${esc(w.dept)}</span><button class="x" id="wOut">로그아웃</button>`
+    :`${icoCard}<span class="lab">① 작업자</span><span class="big">카드를 대 주세요</span>`;
+  $('sI').className='slot '+(it?'set':(w?'wait':''));
+  $('sI').innerHTML=it?`<span class="lab">② 부자재</span><span class="big">${esc(it.name)}</span><span class="sub">${esc(it.code)} · ${esc(it.loc)}</span><button class="x" id="iOut">다시</button>`
+    :`${icoBox}<span class="lab">② 부자재</span><span class="big">${w?'태그를 대 주세요':'대기'}</span>`;
+  $('hint').textContent=!w?'작업자 카드를 태그하세요':!it?'가져가거나 들여놓을 부자재 태그를 대세요':'구분과 수량을 확인하고 저장하세요';
+  $('txForm').hidden=!it;
+  if(it)updStockLine();
+  $('wOut')?.addEventListener('click',()=>{ui.w=null;ui.i=null;renderScan();snap()});
+  $('iOut')?.addEventListener('click',()=>{ui.i=null;renderScan();snap()});
+  $('sampleNote').hidden=!S.sample;
+  $('testTags').innerHTML=[...S.workers.map(x=>`<button data-tag="${esc(x.tag)}">작업자 · ${esc(x.name)}</button>`),...S.items.map(x=>`<button data-tag="${esc(x.tag)}">${esc(x.name)}</button>`),`<button data-tag="NEW">미등록 새 태그</button>`].join('');
+  renderRecent();
+}
+function updStockLine(){
+  const it=I(ui.i);if(!it)return;
+  const q=Math.max(0,parseInt($('qty').value)||0),out=$('mOut').checked;
+  const after=out?it.stock-q:it.stock+q;
+  $('stockLine').textContent=`현재고 ${it.stock} ${it.unit} → 저장 후 ${after} ${it.unit}`+(after<it.safe?` (안전재고 ${it.safe} 미만)`:'');
+}
+function txRow(t,withUndo){
+  const it=I(t.i),w=W(t.w);
+  return `<li class="${t.cx?'cx':''}"><span class="badge b-${t.mode}">${t.mode==='out'?'출고':'입고'}</span>
+  <div><div>${esc(it?it.name:'(삭제된 품목)')}</div><div class="meta">${fmt(t.t)} · ${esc(w?w.name:'(삭제됨)')}${t.memo?' · '+esc(t.memo):''}${t.cx?' · 취소됨':''}</div></div>
+  <div style="display:flex;gap:8px;align-items:center"><span class="q">${t.mode==='out'?'−':'+'}${t.q}</span>${withUndo&&!t.cx?`<button data-undo="${esc(t.id)}" style="min-height:36px;font-size:13px;padding:0 10px">취소</button>`:''}</div></li>`;
+}
+function renderRecent(){
+  const r=[...S.tx].sort((a,b)=>b.t-a.t).slice(0,5);
+  $('recent').innerHTML=r.length?r.map(t=>txRow(t,false)).join(''):'<li class="empty">아직 기록이 없어요</li>';
+}
+function renderStock(){
+  const q=$('sq').value.trim().toLowerCase();
+  const low=S.items.filter(x=>x.stock<x.safe);
+  $('lowAlert').innerHTML=low.length?`<div class="alert">안전재고 미달 ${low.length}개 · ${low.map(x=>esc(x.name)).join(', ')}</div>`:'';
+  const list=S.items.filter(x=>!q||[x.name,x.code,x.loc].join(' ').toLowerCase().includes(q)).sort((a,b)=>(a.stock/(a.safe||1))-(b.stock/(b.safe||1)));
+  $('stockList').innerHTML=list.length?list.map(x=>{const lo=x.stock<x.safe,pct=Math.min(100,x.safe?x.stock/(x.safe*2)*100:100);
+    return `<li class="srow${lo?' low':''}"><div><span class="name">${esc(x.name)}</span>${lo?'<span class="lowtag">보충 필요</span>':''}<div class="meta">${esc(x.code)} · ${esc(x.loc)} · 안전재고 ${x.safe}</div></div><span class="q">${x.stock} <small style="font-size:14px">${esc(x.unit)}</small></span><div class="meter"><i style="width:${pct}%"></i></div></li>`}).join(''):'<li class="empty">해당하는 품목이 없어요</li>';
+}
+function filteredTx(){
+  const f=$('lf').value,q=$('lq').value.trim().toLowerCase();
+  return [...S.tx].sort((a,b)=>b.t-a.t).filter(t=>{
+    if(f&&t.mode!==f)return false;
+    if(!q)return true;
+    const it=I(t.i),w=W(t.w);
+    return [it?.name,it?.code,w?.name,t.memo].join(' ').toLowerCase().includes(q);
+  });
+}
+function renderLog(){
+  const l=filteredTx();
+  $('logList').innerHTML=l.length?l.map(t=>txRow(t,true)).join(''):'<li class="empty">기록이 없어요</li>';
+}
+function renderAdmin(){
+  $('wList').innerHTML=S.workers.length?S.workers.map(x=>`<li class="arow"><div><div>${esc(x.name)}</div><div class="meta">${esc(x.dept)} · 태그 ${esc(x.tag)}</div></div><button data-ew="${esc(x.id)}">수정</button></li>`).join(''):'<li class="empty">등록된 작업자가 없어요</li>';
+  $('iList').innerHTML=S.items.length?S.items.map(x=>`<li class="arow"><div><div>${esc(x.name)}</div><div class="meta">${esc(x.code)} · ${esc(x.loc)} · 재고 ${x.stock} ${esc(x.unit)} · 태그 ${esc(x.tag)}</div></div><button data-ei="${esc(x.id)}">수정</button></li>`).join(''):'<li class="empty">등록된 부자재가 없어요</li>';
+  $('mvOut').value=S.cfg.mvOut;$('mvIn').value=S.cfg.mvIn;
+}
+function render(){({scan:renderScan,stock:renderStock,log:renderLog,admin:renderAdmin})[ui.tab]()}
+function go(t){
+  ui.tab=t;
+  document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!=='v-'+t);
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
+  render();snap();
+}
+
+/* ---------- modal ---------- */
+let modalCb=null;
+function modal(html,cb){$('sheet').innerHTML=html;$('modal').hidden=false;modalCb=cb;setTimeout(()=>$('sheet').querySelector('input,button.pri')?.focus(),30)}
+function close(){$('modal').hidden=true;modalCb=null;capture=null}
+$('sheet').addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a&&modalCb)modalCb(a.dataset.a)});
+$('modal').addEventListener('click',e=>{if(e.target.id==='modal')close()});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modal').hidden)close()});
+
+function tagUsed(tag,selfId){const f=byTag(tag);const o=f.w||f.i;return o&&o.id!==selfId?(o.name):null}
+
+function editW(id,tag){
+  const x=id?W(id):{tag:tag||'',name:'',dept:''};
+  modal(`<h3>${id?'작업자 수정':'작업자 카드 등록'}</h3><p>창이 열린 상태에서 카드를 대면 태그 번호가 들어가요.</p>
+  <div class="fields"><label class="w">태그 번호<input id="fTag" value="${esc(x.tag)}" autocomplete="off"></label>
+  <label>이름<input id="fName" value="${esc(x.name)}"></label><label>소속<input id="fDept" value="${esc(x.dept)}"></label></div>
+  <div class="btns">${id?'<button class="danger" data-a="del">삭제</button>':''}<button data-a="close">취소</button><button class="pri" data-a="ok">저장</button></div>`,a=>{
+    if(a==='close')return close();
+    if(a==='del'){S.workers=S.workers.filter(w=>w.id!==id);if(ui.w===id){ui.w=null;ui.i=null}save();close();render();return toast('삭제했어요')}
+    const t=norm($('fTag').value),n=$('fName').value.trim();
+    if(!t||!n)return toast('태그 번호와 이름을 넣어 주세요');
+    const u=tagUsed(t,id);if(u)return toast(`이미 "${u}"에 쓰는 태그예요`);
+    if(id)Object.assign(x,{tag:t,name:n,dept:$('fDept').value.trim()});
+    else S.workers.push({id:uidGen(),tag:t,name:n,dept:$('fDept').value.trim()});
+    save();close();render();toast('저장했어요');
+  });
+  capture=t=>{$('fTag').value=t;toast('태그를 읽었어요')};
+}
+function editI(id,tag){
+  const x=id?I(id):{tag:tag||'',code:'',name:'',unit:'EA',loc:'',stock:0,safe:0};
+  modal(`<h3>${id?'부자재 수정':'부자재 태그 등록'}</h3><p>창이 열린 상태에서 태그를 대면 번호가 들어가요. 금속 위에는 금속용 태그를 쓰세요.</p>
+  <div class="fields"><label class="w">태그 번호<input id="fTag" value="${esc(x.tag)}" autocomplete="off"></label>
+  <label class="w">품목명<input id="fName" value="${esc(x.name)}"></label>
+  <label>자재코드<input id="fCode" value="${esc(x.code)}"></label><label>단위<input id="fUnit" value="${esc(x.unit)}"></label>
+  <label class="w">보관 위치<input id="fLoc" value="${esc(x.loc)}"></label>
+  <label>현재고<input id="fStock" type="number" inputmode="numeric" value="${x.stock}"></label><label>안전재고<input id="fSafe" type="number" inputmode="numeric" value="${x.safe}"></label></div>
+  <div class="btns">${id?'<button class="danger" data-a="del">삭제</button>':''}<button data-a="close">취소</button><button class="pri" data-a="ok">저장</button></div>`,a=>{
+    if(a==='close')return close();
+    if(a==='del'){S.items=S.items.filter(i=>i.id!==id);if(ui.i===id)ui.i=null;save();close();render();return toast('삭제했어요')}
+    const t=norm($('fTag').value),n=$('fName').value.trim();
+    if(!t||!n)return toast('태그 번호와 품목명을 넣어 주세요');
+    const u=tagUsed(t,id);if(u)return toast(`이미 "${u}"에 쓰는 태그예요`);
+    const v={tag:t,name:n,code:$('fCode').value.trim(),unit:$('fUnit').value.trim()||'EA',loc:$('fLoc').value.trim(),stock:parseInt($('fStock').value)||0,safe:parseInt($('fSafe').value)||0};
+    if(id)Object.assign(x,v);else S.items.push({id:uidGen(),...v});
+    save();close();render();toast('저장했어요');
+  });
+  capture=t=>{$('fTag').value=t;toast('태그를 읽었어요')};
+}
+
+/* ---------- save transaction ---------- */
+function commit(){
+  const it=I(ui.i),q=parseInt($('qty').value)||0,mode=$('mOut').checked?'out':'in';
+  S.tx.push({id:uidGen(),t:Date.now(),w:ui.w,i:ui.i,mode,q,memo:$('memo').value.trim()});
+  it.stock+=mode==='out'?-q:q;
+  save();
+  toast(`${it.name} ${q}${it.unit} ${mode==='out'?'출고':'입고'} 저장`);
+  if(it.stock<it.safe)setTimeout(()=>toast(`${it.name} 재고 ${it.stock}${it.unit} · 보충이 필요해요`),2700);
+  ui.i=null;bumpIdle();renderScan();snap();
+}
+$('txForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const it=I(ui.i),q=parseInt($('qty').value)||0;
+  if(!it||!ui.w)return;
+  if(q<1)return toast('수량을 1 이상으로 넣어 주세요');
+  if($('mOut').checked&&q>it.stock){
+    modal(`<h3>재고보다 많이 출고해요</h3><p>${esc(it.name)} 현재고는 ${it.stock}${esc(it.unit)}인데 ${q}${esc(it.unit)}를 출고하려고 해요. 실제 재고가 맞는지 확인하세요.</p><div class="btns"><button data-a="close">돌아가기</button><button class="pri" data-a="ok">그래도 저장</button></div>`,a=>{close();if(a==='ok')commit()});
+    return;
+  }
+  commit();
+});
+function undo(id){
+  const t=S.tx.find(x=>x.id===id);if(!t||t.cx)return;
+  const it=I(t.i);
+  modal(`<h3>이 기록을 취소할까요?</h3><p>${esc(it?it.name:'')} ${t.q} ${t.mode==='out'?'출고':'입고'} 기록을 취소하고 재고를 되돌려요. 기록은 취소 표시로 남아요.</p><div class="btns"><button data-a="close">아니요</button><button class="pri" data-a="ok">취소하기</button></div>`,a=>{
+    if(a==='ok'){t.cx=true;if(it)it.stock+=t.mode==='out'?t.q:-t.q;save();toast('취소했어요')}
+    close();render();
+  });
+}
+
+/* ---------- CSV ---------- */
+function csv(){
+  const head=['일시','구분','이동유형','자재코드','품목명','수량','단위','저장위치','작업자','소속','메모','상태'];
+  const q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const rows=filteredTx().slice().reverse().map(t=>{const it=I(t.i)||{},w=W(t.w)||{};
+    return [fmtFull(t.t),t.mode==='out'?'출고':'입고',t.mode==='out'?S.cfg.mvOut:S.cfg.mvIn,it.code,it.name,t.q,it.unit,it.loc,w.name,w.dept,t.memo,t.cx?'취소':'정상'].map(q).join(',')});
+  return [head.join(','),...rows].join('\n');
+}
+async function copy(text,msg){try{await navigator.clipboard.writeText(text);toast(msg)}catch(e){$('bkText').value=text;go('admin');toast('복사가 막혀 있어 아래 칸에 넣어 두었어요')}}
+$('csvCopy').addEventListener('click',()=>copy(csv(),'CSV를 복사했어요. 엑셀에 붙여넣으세요'));
+let dl=null;
+try{window.claude?.use?.('downloads').then(x=>{dl=x}).catch(()=>{})}catch(e){}
+$('csvDl').addEventListener('click',async()=>{
+  const d=new Date(),name=`입출고_${d.getFullYear()}${pad2(d.getMonth()+1)}${pad2(d.getDate())}.csv`,data='\ufeff'+csv();
+  if(dl){try{await dl.save({filename:name,data});toast('CSV 파일을 저장했어요')}catch(e){toast('저장이 취소됐어요. CSV 복사를 써도 돼요')}return}
+  try{const b=new Blob([data],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');
+    a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();a.remove();
+    toast('파일이 안 받아지면 CSV 복사를 쓰세요');
+  }catch(e){toast('이 화면에서는 다운로드가 막혀 있어요. CSV 복사를 쓰세요')}
+});
+
+/* ---------- events ---------- */
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b.dataset.t)});
+$('nfcBtn').addEventListener('click',()=>{if(!nfcOn)startNfc();else toast('NFC가 이미 켜져 있어요')});
+$('testTags').addEventListener('click',e=>{const b=e.target.closest('[data-tag]');if(!b)return;onTag(b.dataset.tag==='NEW'?'04'+Math.random().toString(16).slice(2,10):b.dataset.tag)});
+$('qMinus').addEventListener('click',()=>{$('qty').value=Math.max(1,(parseInt($('qty').value)||1)-1);updStockLine()});
+$('qPlus').addEventListener('click',()=>{$('qty').value=(parseInt($('qty').value)||0)+1;updStockLine()});
+$('qty').addEventListener('input',updStockLine);
+document.querySelectorAll('[name=mode]').forEach(r=>r.addEventListener('change',updStockLine));
+$('sq').addEventListener('input',renderStock);
+$('lf').addEventListener('change',renderLog);
+$('lq').addEventListener('input',renderLog);
+document.addEventListener('click',e=>{
+  const u=e.target.closest('[data-undo]');if(u)return undo(u.dataset.undo);
+  const ew=e.target.closest('[data-ew]');if(ew)return editW(ew.dataset.ew);
+  const ei=e.target.closest('[data-ei]');if(ei)return editI(ei.dataset.ei);
+});
+$('addW').addEventListener('click',()=>editW(null));
+$('addI').addEventListener('click',()=>editI(null));
+$('mvOut').addEventListener('change',()=>{S.cfg.mvOut=$('mvOut').value.trim();save()});
+$('mvIn').addEventListener('change',()=>{S.cfg.mvIn=$('mvIn').value.trim();save()});
+$('bkCopy').addEventListener('click',()=>copy(JSON.stringify(S),'백업을 복사했어요. 메모장 등에 보관하세요'));
+$('bkLoad').addEventListener('click',()=>{
+  try{const d=JSON.parse($('bkText').value);if(!Array.isArray(d.items)||!Array.isArray(d.workers)||!Array.isArray(d.tx))throw 0;
+    S=d;S.cfg=S.cfg||{mvOut:'201',mvIn:'501'};ui.w=null;ui.i=null;save();render();toast('백업을 불러왔어요')}
+  catch(e){toast('백업 형식이 맞지 않아요')}
+});
+$('wipe').addEventListener('click',()=>modal(`<h3>모든 데이터를 지울까요?</h3><p>작업자, 부자재, 입출고 기록이 모두 지워지고 되돌릴 수 없어요. 필요하면 먼저 백업을 복사하세요.</p><div class="btns"><button data-a="close">취소</button><button class="pri danger" data-a="ok">모두 지우기</button></div>`,a=>{
+  if(a==='ok'){S={sample:false,cfg:S.cfg,workers:[],items:[],tx:[]};ui.w=null;ui.i=null;save();toast('모두 지웠어요')}close();render()}));
+$('demo').addEventListener('click',()=>{S=demo();ui.w=null;ui.i=null;save();render();toast('예시 데이터를 넣었어요')});
+
+/* ---------- boot ---------- */
+function snap(){window.claude?.hot?.snapshot?.(()=>({tab:ui.tab,w:ui.w,i:ui.i}))}
+function start(d){
+  if(d&&d.tab){ui.tab=d.tab;ui.w=W(d.w)?d.w:null;ui.i=I(d.i)?d.i:null}
+  renderNfc();go(ui.tab);
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
